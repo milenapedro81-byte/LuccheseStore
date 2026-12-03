@@ -1,0 +1,35 @@
+name: Build iOS IPA
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-15
+
+    steps:
+      - name: Baixar projeto
+        uses: actions/checkout@v4
+
+      - name: Extrair projeto
+        run: |
+          unzip -q LuccheseStore-Safe-iOS.zip -d source
+
+      - name: Compilar aplicativo
+        run: |
+          PROJECT=$(find source -name "*.xcodeproj" -print -quit)
+          SCHEME=$(xcodebuild -list -json -project "$PROJECT" | python3 -c "import json,sys; print(json.load(sys.stdin)['project']['schemes'][0])")
+          xcodebuild -project "$PROJECT" -scheme "$SCHEME" -configuration Release -sdk iphoneos -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
+
+      - name: Gerar IPA
+        run: |
+          mkdir Payload
+          APP=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" -print -quit)
+          cp -R "$APP" Payload/
+          zip -r LuccheseStore-unsigned-IPA.ipa Payload
+
+      - name: Disponibilizar IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: LuccheseStore-unsigned-IPA
+          path: LuccheseStore-unsigned-IPA.ipa
