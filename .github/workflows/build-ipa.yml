@@ -1,35 +1,29 @@
-name: Build iOS IPA
+name: Verificar projeto iOS
 
 on:
   workflow_dispatch:
 
 jobs:
-  build:
+  verificar:
     runs-on: macos-15
 
     steps:
-      - name: Baixar projeto
+      - name: Baixar repositório
         uses: actions/checkout@v4
 
-      - name: Extrair projeto
+      - name: Conferir ZIP
         run: |
-          unzip -q LuccheseStore-Safe-iOS.zip -d source
+          ls -lah
+          test -f LuccheseStore-Safe-iOS.zip
 
-      - name: Compilar aplicativo
+      - name: Extrair arquivos
         run: |
-          PROJECT=$(find source -name "*.xcodeproj" -print -quit)
-          SCHEME=$(xcodebuild -list -json -project "$PROJECT" | python3 -c "import json,sys; print(json.load(sys.stdin)['project']['schemes'][0])")
-          xcodebuild -project "$PROJECT" -scheme "$SCHEME" -configuration Release -sdk iphoneos -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
+          mkdir -p source
+          unzip -o LuccheseStore-Safe-iOS.zip -d source
 
-      - name: Gerar IPA
+      - name: Verificar projeto Xcode
         run: |
-          mkdir Payload
-          APP=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" -print -quit)
-          cp -R "$APP" Payload/
-          zip -r LuccheseStore-unsigned-IPA.ipa Payload
-
-      - name: Disponibilizar IPA
-        uses: actions/upload-artifact@v4
-        with:
-          name: LuccheseStore-unsigned-IPA
-          path: LuccheseStore-unsigned-IPA.ipa
+          echo "Projetos encontrados:"
+          find source -name "*.xcodeproj" -print
+          echo "Arquivos do projeto:"
+          find source -maxdepth 5 -type f | head -100
