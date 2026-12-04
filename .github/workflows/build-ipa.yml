@@ -11,13 +11,9 @@ jobs:
       - name: Baixar projeto
         uses: actions/checkout@v4
 
-      - name: Identificar scheme
+            - name: Identificar scheme
         run: |
-          xcodebuild -list -json \
-            -project source/LuccheseStore.xcodeproj \
-            > schemes.json
-          SCHEME=$(python3 -c "import json; print(json.load(open('schemes.json'))['project']['schemes'][0])")
-          echo "SCHEME=$SCHEME" >> $GITHUB_ENV
+          xcodebuild -list -project source/LuccheseStore.xcodeproj
 
       - name: Compilar aplicativo
         run: |
