@@ -1,5 +1,4 @@
-
-name: Gerar IPA LuccheseStore
+name: Build IPA
 
 on:
   workflow_dispatch:
@@ -12,84 +11,37 @@ jobs:
       - name: Baixar projeto
         uses: actions/checkout@v4
 
-      - name: Preparar Xcode
-        run: sudo xcode-select -s /Applications/Xcode.app
-
-      - name: Instalar certificado Apple
-        env:
-          P12: ${{ secrets.P12_BASE64 }}
+      - name: Identificar scheme
         run: |
-          echo "$P12" | base64 --decode > certificate.p12
-          security create-keychain -p temp build.keychain
-          security unlock-keychain -p temp build.keychain
-          security import certificate.p12 -k build.keychain -P "" -T /usr/bin/codesign
-          security set-key-partition-list -S apple-tool:,apple: -s -k temp build.keychain
-          security list-keychains -d user -s build.keychain
-
-      - name: Instalar perfil Apple
-        env:
-          PROFILE: ${{ secrets.PROVISIONING_PROFILE_BASE64 }}
-        run: |
-          mkdir -p ~/Library/MobileDevice/Provisioning\ Profiles
-          echo "$PROFILE" | base64 --decode > profile.mobileprovision
-          security cms -D -i profile.mobileprovision > profile.plist
-          cp profile.mobileprovision ~/Library/MobileDevice/Provisioning\ Profiles/
-
-      - name: Identificar projeto
-        id: project
-        run: |
-          xcodebuild -list -json -project source/LuccheseStore.xcodeproj > schemes.json
-          SCHEME=$(python3 -c "import json; d=json.load(open('schemes.json')); print(d['project']['schemes'][0])")
-          echo "scheme=$SCHEME" >> "$GITHUB_OUTPUT"
-          echo "Esquema encontrado: $SCHEME"
-
-      - name: Preparar assinatura
-        id: signing
-        run: |
-          PROFILE_UUID=$(/usr/libexec/PlistBuddy -c "Print UUID" profile.plist)
-          PROFILE_NAME=$(/usr/libexec/PlistBuddy -c "Print Name" profile.plist)
-          TEAM_ID=$(/usr/libexec/PlistBuddy -c "Print :TeamIdentifier:0" profile.plist)
-          echo "uuid=$PROFILE_UUID" >> "$GITHUB_OUTPUT"
-          echo "name=$PROFILE_NAME" >> "$GITHUB_OUTPUT"
-          echo "team=$TEAM_ID" >> "$GITHUB_OUTPUT"
-
-      - name: Gerar arquivo IPA
-        run: |
-          xcodebuild archive \
+          xcodebuild -list -json \
             -project source/LuccheseStore.xcodeproj \
-            -scheme "${{ steps.project.outputs.scheme }}" \
+            > schemes.json
+          SCHEME=$(python3 -c "import json; print(json.load(open('schemes.json'))['project']['schemes'][0])")
+          echo "SCHEME=$SCHEME" >> $GITHUB_ENV
+
+      - name: Compilar aplicativo
+        run: |
+          xcodebuild \
+            -project source/LuccheseStore.xcodeproj \
+            -scheme "$SCHEME" \
             -configuration Release \
+            -sdk iphoneos \
             -destination 'generic/platform=iOS' \
-            -archivePath build/LuccheseStore.xcarchive \
-            CODE_SIGN_STYLE=Manual \
-            CODE_SIGN_IDENTITY="Apple Distribution" \
-            DEVELOPMENT_TEAM="${{ steps.signing.outputs.team }}" \
-            PROVISIONING_PROFILE_SPECIFIER="${{ steps.signing.outputs.name }}"
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            build
 
-          cat > ExportOptions.plist <<'EOF'
-          <?xml version="1.0" encoding="UTF-8"?>
-          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-          <plist version="1.0">
-          <dict>
-            <key>method</key>
-            <string>ad-hoc</string>
-            <key>signingStyle</key>
-            <string>manual</string>
-            <key>teamID</key>
-            <string>${{ steps.signing.outputs.team }}</string>
-          </dict>
-          </plist>
-          EOF
-
-          xcodebuild -exportArchive \
-            -archivePath build/LuccheseStore.xcarchive \
-            -exportPath build/IPA \
-            -exportOptionsPlist ExportOptions.plist
+      - name: Criar IPA
+        run: |
+          APP_PATH=$(find build/DerivedData/Build/Products/Release-iphoneos -maxdepth 1 -name '*.app' -type d | head -n 1)
+          test -n "$APP_PATH"
+          mkdir -p package/Payload
+          cp -R "$APP_PATH" package/Payload/
+          cd package
+          zip -r ../LuccheseStore-unsigned.ipa Payload
 
       - name: Disponibilizar IPA
         uses: actions/upload-artifact@v4
         with:
           name: LuccheseStore-IPA
-          path: build/IPA/*.ipa
-          if-no-files-found: error
-          retention-days: 7
+          path: LuccheseStore-unsigned.ipa
